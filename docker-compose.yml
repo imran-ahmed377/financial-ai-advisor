@@ -1,0 +1,60 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database Service
+  postgres:
+    image: postgres:15-alpine
+    container_name: wealthsimple-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: wealthsimple
+    ports:
+      - "5432:5432"
+    volumes:
+      # Mount PostgreSQL data for persistence
+      - postgres_data:/var/lib/postgresql/data
+      # Mount schema initialization script
+      - ./data/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - wealthsimple-network
+
+  # Streamlit Application Service
+  streamlit:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: wealthsimple-app
+    environment:
+      # Database connection
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/wealthsimple
+      DATABASE_HOST: postgres
+      # OpenAI Configuration (load from .env)
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # App Configuration
+      DEBUG: "True"
+      LOG_LEVEL: INFO
+    ports:
+      - "8501:8501"
+    volumes:
+      # Mount source code for live reloading during development
+      - ./src:/app/src
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - wealthsimple-network
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  wealthsimple-network:
+    driver: bridge
